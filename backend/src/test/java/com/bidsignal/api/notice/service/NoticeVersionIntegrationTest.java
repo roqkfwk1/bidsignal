@@ -81,6 +81,10 @@ class NoticeVersionIntegrationTest {
     }
 
     private Map<String, Object> createItem(String bidNtceNo, String bidNtceOrd, String ntceKindNm) {
+        return createItem(bidNtceNo, bidNtceOrd, ntceKindNm, "테스트 공고");
+    }
+
+    private Map<String, Object> createItem(String bidNtceNo, String bidNtceOrd, String ntceKindNm, String bidNtceNm) {
 
         LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Seoul"));
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -88,7 +92,7 @@ class NoticeVersionIntegrationTest {
         return Map.of(
                 "bidNtceNo", bidNtceNo,
                 "bidNtceOrd", bidNtceOrd,
-                "bidNtceNm", "테스트 공고",
+                "bidNtceNm", bidNtceNm,
                 "ntceInsttNm", "테스트 기관",
                 "ntceKindNm", ntceKindNm,
                 "bidNtceDt", now.format(formatter),
@@ -195,6 +199,28 @@ class NoticeVersionIntegrationTest {
         assertThat(result.getContent()).hasSize(1);
         assertThat(result.getContent().get(0).getBidNtceNo()).isEqualTo("R26BK00000001");
         assertThat(result.getContent().get(0).getBidNtceOrd()).isEqualTo("001");
+    }
+
+    @Test
+    @DisplayName("2글자 키워드로 공고명을 검색한다")
+    void search_shortKeyword() {
+
+        // given
+        syncServiceNotices(List.of(
+                createItem("R26BK00000001", "000", "등록공고", "도로 정비 공사"),
+                createItem("R26BK00000002", "000", "등록공고", "청사 청소 용역")
+        ));
+
+        NoticeSearchRequest request = new NoticeSearchRequest();
+        request.setKeyword("공사");
+
+        // when
+        Page<NoticeListResponse> result = noticeService.search(request, PageRequest.of(0, 20));
+
+        // then
+        assertThat(result.getTotalElements()).isEqualTo(1);
+        assertThat(result.getContent()).hasSize(1);
+        assertThat(result.getContent().get(0).getBidNtceNo()).isEqualTo("R26BK00000001");
     }
 
     @Test

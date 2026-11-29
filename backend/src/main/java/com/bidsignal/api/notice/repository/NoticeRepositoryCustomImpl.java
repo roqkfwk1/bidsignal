@@ -7,6 +7,7 @@ import com.querydsl.core.types.Order;
 import com.querydsl.core.types.OrderSpecifier;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.core.types.dsl.CaseBuilder;
+import com.querydsl.core.types.dsl.Expressions;
 import com.querydsl.core.types.dsl.NumberExpression;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import lombok.RequiredArgsConstructor;
@@ -26,6 +27,9 @@ import static com.bidsignal.api.notice.domain.QNotice.notice;
 
 @RequiredArgsConstructor
 public class NoticeRepositoryCustomImpl implements NoticeRepositoryCustom {
+
+    /** 공고명 trgm 인덱스를 쓰는 최소 키워드 길이다. */
+    private static final int MIN_TRGM_KEYWORD_LENGTH = 3;
 
     private final JPAQueryFactory queryFactory;
 
@@ -126,6 +130,10 @@ public class NoticeRepositoryCustomImpl implements NoticeRepositoryCustom {
     private BooleanExpression keywordContains(String keyword) {
         if (keyword == null || keyword.isBlank()) {
             return null;
+        }
+
+        if (keyword.trim().length() < MIN_TRGM_KEYWORD_LENGTH) {
+            return Expressions.numberTemplate(Integer.class, "locate({0}, {1})", keyword, notice.bidNtceNm).gt(0);
         }
 
         return notice.bidNtceNm.contains(keyword);
