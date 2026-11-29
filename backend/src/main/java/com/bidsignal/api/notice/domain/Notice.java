@@ -17,10 +17,7 @@ import java.time.LocalDateTime;
                 columnNames = {"bid_ntce_no", "bid_ntce_ord"}
         ),
         indexes = {
-                @Index(name = "idx_notices_bid_type", columnList = "bid_type"),
-                @Index(name = "idx_notices_bid_clse_dt", columnList = "bid_clse_dt"),
-                @Index(name = "idx_notices_bid_ntce_dt", columnList = "bid_ntce_dt"),
-                @Index(name = "idx_notices_ai_summary_std_doc_url", columnList = "ai_summary, std_ntce_doc_url")
+                @Index(name = "idx_notices_bid_clse_dt", columnList = "bid_clse_dt")
         }
 )
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
