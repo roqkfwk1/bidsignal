@@ -35,6 +35,7 @@ public class GeminiClient {
     public String generate(String prompt, double temperature, int maxOutputTokens) {
 
         GeminiRequest requestBody = GeminiRequest.of(prompt, temperature, maxOutputTokens);
+        String text;
 
         try {
             GeminiResponse response = restClient.post()
@@ -45,7 +46,7 @@ public class GeminiClient {
                     .retrieve()
                     .body(GeminiResponse.class);
 
-            return extractText(response);
+            text = extractText(response);
 
         } catch (RestClientResponseException e) {
             int status = e.getStatusCode().value();
@@ -58,17 +59,23 @@ public class GeminiClient {
             }
 
             log.error("Gemini API 호출 실패: {}", e.getMessage());
-            return null;
+            throw new GeminiFailedException(GeminiFailureType.HTTP_ERROR);
 
         } catch (ResourceAccessException e) {
             // 메시지에 요청 URL(API 키)이 들어갈 수 있어 클래스명만 기록
             log.error("Gemini API 연결 실패: {}", e.getClass().getSimpleName());
-            return null;
+            throw new GeminiFailedException(GeminiFailureType.NETWORK);
 
         } catch (Exception e) {
             log.error("Gemini API 호출 실패: {}", e.getMessage());
-            return null;
+            throw new GeminiFailedException(GeminiFailureType.INVALID_RESPONSE);
         }
+
+        if (text == null || text.isBlank()) {
+            throw new GeminiFailedException(GeminiFailureType.INVALID_RESPONSE);
+        }
+
+        return text;
     }
 
     private String abbreviate(String body) {

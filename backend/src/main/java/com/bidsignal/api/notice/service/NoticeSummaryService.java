@@ -1,7 +1,10 @@
 package com.bidsignal.api.notice.service;
 
 import com.bidsignal.api.global.external.gemini.GeminiClient;
+import com.bidsignal.api.global.external.gemini.GeminiFailedException;
+import com.bidsignal.api.global.external.gemini.GeminiFailureType;
 import com.bidsignal.api.notice.domain.Notice;
+import com.bidsignal.api.notice.domain.NoticeSummaryFailReason;
 import com.bidsignal.api.notice.external.document.NoticeDocumentExtractor;
 import com.bidsignal.api.notice.repository.NoticeRepository;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +23,7 @@ public class NoticeSummaryService {
 
     /**
      * 공고문 원문을 AI로 요약한다. 이미 저장된 요약이 있으면 그 값을 반환한다.
+     * Gemini 일시 오류(429, 503)는 재시도 횟수를 올리지 않고 그대로 던진다.
      */
     @Transactional
     public String getSummary(Long noticeId) {
@@ -32,7 +36,7 @@ public class NoticeSummaryService {
 
         if (notice.getStdNtceDocUrl() == null || notice.getStdNtceDocUrl().isBlank()) {
             log.warn("공고문 URL이 없습니다. noticeId={}", notice.getId());
-            notice.updateAiSummary("");
+            notice.failSummary(NoticeSummaryFailReason.NO_DOCUMENT);
             return null;
         }
 
@@ -40,22 +44,36 @@ public class NoticeSummaryService {
 
         if (documentText == null || documentText.isBlank()) {
             log.warn("공고문 텍스트 추출 실패. noticeId={}", notice.getId());
-            notice.updateAiSummary("");
+            notice.failSummary(NoticeSummaryFailReason.EXTRACT_FAILED);
             return null;
         }
 
         String prompt = buildPrompt(documentText);
-        String summary = geminiClient.generate(prompt, 0.2, 800);
+        String summary;
 
-        if (summary == null) {
-            log.warn("AI 요약 생성 실패. noticeId={}", notice.getId());
-            notice.updateAiSummary("");
+        try {
+            summary = geminiClient.generate(prompt, 0.2, 800);
+        } catch (GeminiFailedException e) {
+            log.warn("AI 요약 생성 실패. noticeId={}, type={}", notice.getId(), e.getFailureType());
+            notice.retrySummary(toFailReason(e.getFailureType()));
             return null;
         }
 
-        notice.updateAiSummary(summary);
+        notice.completeSummary(summary);
 
         return summary;
+    }
+
+    private NoticeSummaryFailReason toFailReason(GeminiFailureType failureType) {
+
+        switch (failureType) {
+            case NETWORK:
+                return NoticeSummaryFailReason.NETWORK;
+            case HTTP_ERROR:
+                return NoticeSummaryFailReason.HTTP_ERROR;
+            default:
+                return NoticeSummaryFailReason.INVALID_RESPONSE;
+        }
     }
 
     private String buildPrompt(String documentText) {

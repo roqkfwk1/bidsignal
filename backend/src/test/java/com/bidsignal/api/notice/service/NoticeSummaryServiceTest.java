@@ -1,8 +1,13 @@
 package com.bidsignal.api.notice.service;
 
 import com.bidsignal.api.global.external.gemini.GeminiClient;
+import com.bidsignal.api.global.external.gemini.GeminiFailedException;
+import com.bidsignal.api.global.external.gemini.GeminiFailureType;
+import com.bidsignal.api.global.external.gemini.GeminiTemporaryException;
 import com.bidsignal.api.notice.domain.BidType;
 import com.bidsignal.api.notice.domain.Notice;
+import com.bidsignal.api.notice.domain.NoticeSummaryFailReason;
+import com.bidsignal.api.notice.domain.NoticeSummaryStatus;
 import com.bidsignal.api.notice.external.document.NoticeDocumentExtractor;
 import com.bidsignal.api.notice.repository.NoticeRepository;
 import org.junit.jupiter.api.DisplayName;
@@ -70,7 +75,7 @@ class NoticeSummaryServiceTest {
 
         // given
         Notice notice = createNotice("http://example.com/doc.hwp");
-        notice.updateAiSummary("기존 요약");
+        notice.completeSummary("기존 요약");
 
         given(noticeRepository.findById(1L)).willReturn(Optional.of(notice));
 
@@ -99,7 +104,9 @@ class NoticeSummaryServiceTest {
 
         // then
         assertThat(result).isNull();
-        assertThat(notice.getAiSummary()).isEmpty();
+        assertThat(notice.getAiSummary()).isNull();
+        assertThat(notice.getSummaryStatus()).isEqualTo(NoticeSummaryStatus.FAILED);
+        assertThat(notice.getSummaryFailReason()).isEqualTo(NoticeSummaryFailReason.NO_DOCUMENT);
 
         verify(noticeDocumentExtractor, never()).extractText(anyString());
 
@@ -122,14 +129,16 @@ class NoticeSummaryServiceTest {
 
         // then
         assertThat(result).isNull();
-        assertThat(notice.getAiSummary()).isEmpty();
+        assertThat(notice.getAiSummary()).isNull();
+        assertThat(notice.getSummaryStatus()).isEqualTo(NoticeSummaryStatus.FAILED);
+        assertThat(notice.getSummaryFailReason()).isEqualTo(NoticeSummaryFailReason.EXTRACT_FAILED);
 
         verify(geminiClient, never()).generate(anyString(), anyDouble(), anyInt());
     }
 
     @Test
-    @DisplayName("Gemini가 요약을 생성하지 못하면 null을 반환한다")
-    void getSummary_geminiReturnsNull() {
+    @DisplayName("Gemini 호출이 실패하면 재시도 횟수를 올리고 요약 대기 상태로 둔다")
+    void getSummary_geminiFailed() {
 
         // given
         Notice notice = createNotice("http://example.com/doc.hwp");
@@ -142,14 +151,69 @@ class NoticeSummaryServiceTest {
                 anyString(),
                 eq(0.2),
                 eq(800)
-        )).willReturn(null);
+        )).willThrow(new GeminiFailedException(GeminiFailureType.NETWORK));
 
         // when
         String result = noticeSummaryService.getSummary(1L);
 
         // then
         assertThat(result).isNull();
-        assertThat(notice.getAiSummary()).isEmpty();
+        assertThat(notice.getAiSummary()).isNull();
+        assertThat(notice.getSummaryStatus()).isEqualTo(NoticeSummaryStatus.PENDING);
+        assertThat(notice.getSummaryRetryCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Gemini 호출이 3번째 실패하면 실패 상태로 확정한다")
+    void getSummary_geminiFailedThreeTimes() {
+
+        // given
+        Notice notice = createNotice("http://example.com/doc.hwp");
+
+        given(noticeRepository.findById(1L)).willReturn(Optional.of(notice));
+
+        given(noticeDocumentExtractor.extractText("http://example.com/doc.hwp")).willReturn("공고문 본문");
+
+        given(geminiClient.generate(
+                anyString(),
+                eq(0.2),
+                eq(800)
+        )).willThrow(new GeminiFailedException(GeminiFailureType.NETWORK));
+
+        // when
+        noticeSummaryService.getSummary(1L);
+        noticeSummaryService.getSummary(1L);
+        String result = noticeSummaryService.getSummary(1L);
+
+        // then
+        assertThat(result).isNull();
+        assertThat(notice.getSummaryStatus()).isEqualTo(NoticeSummaryStatus.FAILED);
+        assertThat(notice.getSummaryFailReason()).isEqualTo(NoticeSummaryFailReason.NETWORK);
+        assertThat(notice.getSummaryRetryCount()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("Gemini 한도 초과(429)는 예외를 그대로 던지고 재시도 횟수를 올리지 않는다")
+    void getSummary_geminiTemporaryException() {
+
+        // given
+        Notice notice = createNotice("http://example.com/doc.hwp");
+
+        given(noticeRepository.findById(1L)).willReturn(Optional.of(notice));
+
+        given(noticeDocumentExtractor.extractText("http://example.com/doc.hwp")).willReturn("공고문 본문");
+
+        given(geminiClient.generate(
+                anyString(),
+                eq(0.2),
+                eq(800)
+        )).willThrow(new GeminiTemporaryException(429));
+
+        // when & then
+        assertThatThrownBy(() -> noticeSummaryService.getSummary(1L)).isInstanceOf(GeminiTemporaryException.class);
+
+        assertThat(notice.getSummaryStatus()).isEqualTo(NoticeSummaryStatus.PENDING);
+        assertThat(notice.getSummaryRetryCount()).isEqualTo(0);
     }
 
     @Test
@@ -175,5 +239,6 @@ class NoticeSummaryServiceTest {
         // then
         assertThat(result).isEqualTo("AI 생성 요약");
         assertThat(notice.getAiSummary()).isEqualTo("AI 생성 요약");
+        assertThat(notice.getSummaryStatus()).isEqualTo(NoticeSummaryStatus.DONE);
     }
 }

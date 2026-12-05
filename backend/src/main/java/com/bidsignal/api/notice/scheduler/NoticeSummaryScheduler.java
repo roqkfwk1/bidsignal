@@ -54,7 +54,7 @@ public class NoticeSummaryScheduler {
             String summary = noticeSummaryService.getSummary(noticeId);
 
             if (summary == null) {
-                log.info("공고 요약 불가로 처리. noticeId={}", noticeId);
+                log.info("공고 요약을 완료하지 못했습니다(재시도 또는 실패 처리). noticeId={}", noticeId);
                 return;
             }
 

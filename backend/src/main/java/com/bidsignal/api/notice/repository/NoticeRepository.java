@@ -26,10 +26,10 @@ public interface NoticeRepository extends JpaRepository<Notice, Long>, NoticeRep
     // 공고번호의 최신 차수 조회
     Optional<Notice> findFirstByBidNtceNoAndLatestTrueOrderByBidNtceOrdDesc(String bidNtceNo);
 
-    // 마감 전 최신 공고 중 요약이 없는 공고를 마감이 가까운 순으로 조회
+    // 마감 전 최신 공고 중 요약 대기 상태인 공고를 마감이 가까운 순으로 조회
     @Query("""
             select n from Notice n
-            where n.aiSummary is null
+            where n.summaryStatus = com.bidsignal.api.notice.domain.NoticeSummaryStatus.PENDING
               and n.stdNtceDocUrl is not null
               and n.stdNtceDocUrl <> ''
               and n.bidClseDt >= :now

@@ -25,6 +25,7 @@ import java.time.LocalDateTime;
 public class Notice extends BaseEntity {
 
     public static final String CANCELED_NTCE_KIND_NM = "취소공고";
+    public static final int MAX_SUMMARY_RETRY_COUNT = 3;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -106,6 +107,17 @@ public class Notice extends BaseEntity {
     @Column(columnDefinition = "TEXT")
     private String aiSummary;   // AI 생성 공고 요약
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private NoticeSummaryStatus summaryStatus;  // AI 요약 상태
+
+    @Column(nullable = false)
+    private int summaryRetryCount;  // AI 요약 재시도 횟수
+
+    @Enumerated(EnumType.STRING)
+    @Column(length = 30)
+    private NoticeSummaryFailReason summaryFailReason;  // AI 요약 실패 이유
+
     @Column(name = "is_latest", nullable = false)
     private boolean latest;     // 최신 차수 여부
 
@@ -163,10 +175,31 @@ public class Notice extends BaseEntity {
         this.bidNtceDtlUrl = bidNtceDtlUrl;
         this.stdNtceDocUrl = stdNtceDocUrl;
         this.latest = true;
+        this.summaryStatus = NoticeSummaryStatus.PENDING;
+        this.summaryRetryCount = 0;
     }
 
-    public void updateAiSummary(String aiSummary) {
-        this.aiSummary = aiSummary;
+    // 요약 완료 처리
+    public void completeSummary(String summary) {
+        this.aiSummary = summary;
+        this.summaryStatus = NoticeSummaryStatus.DONE;
+    }
+
+    // 요약 실패 처리 (다시 시도하지 않음)
+    public void failSummary(NoticeSummaryFailReason reason) {
+        this.summaryStatus = NoticeSummaryStatus.FAILED;
+        this.summaryFailReason = reason;
+    }
+
+    // 요약 재시도 처리 (3번째 실패면 FAILED, 그 전이면 다시 요약 대기)
+    public void retrySummary(NoticeSummaryFailReason reason) {
+        this.summaryRetryCount++;
+
+        if (this.summaryRetryCount >= MAX_SUMMARY_RETRY_COUNT) {
+            failSummary(reason);
+        } else {
+            this.summaryStatus = NoticeSummaryStatus.PENDING;
+        }
     }
 
     public void updateLatest(boolean latest) {
